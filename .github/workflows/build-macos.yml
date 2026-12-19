@@ -1,0 +1,101 @@
+name: Build Tele2Drive macOS ARM64
+on:
+  push:
+    paths:
+      - '.github/workflows/build-macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      SOURCE_COMMIT: d45e61907ef21456cd0e8e979c0a50d86e1702b2
+      RCLONE_VERSION: '1.76.1'
+    steps:
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Get pinned macOS source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          git clone --single-branch --branch macos-support https://github.com/pdragan/Tele2Drive.git source
+          cd source
+          git checkout --detach "$SOURCE_COMMIT"
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test ! -e src/chave-api.dat
+
+      - name: Bundle verified ARM64 rclone
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="rclone-v${RCLONE_VERSION}-osx-arm64.zip"
+          temp="$(mktemp -d)"
+          curl --fail --show-error --location --retry 3 "https://downloads.rclone.org/v${RCLONE_VERSION}/$archive" -o "$temp/$archive"
+          (cd "$temp" && printf '%s  %s\n' 'f8a11796fca19cf93e8f2ea9975c63ce976b48975af3f3ccf734441479eac292' "$archive" | shasum -a 256 -c - && unzip -q "$archive")
+          install -m 755 "$temp/rclone-v${RCLONE_VERSION}-osx-arm64/rclone" vendor/rclone
+          vendor/rclone version
+          test "$(lipo -archs vendor/rclone)" = arm64
+
+      - name: Install dependencies and run source tests
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          node build/check-wiring.js
+          node test/test-envio-cifra.js
+          node test/test-sync.js
+          node test/test-pastas.js
+          node test/test-login-cache.js
+          node test/test-parent-folder.js
+          node test/test-atualizacao.js
+
+      - name: Build macOS disk image
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --no-install electron-builder --mac dmg --arm64 -c.mac.identity=-
+
+      - name: Verify DMG and packaged resources
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg="dist/Tele2Drive-0.11.1-mac-arm64.dmg"
+          test -s "$dmg"
+          hdiutil verify "$dmg"
+          mountdir="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mountdir" "$dmg"
+          trap 'hdiutil detach "$mountdir" || true' EXIT
+          app="$mountdir/Tele2Drive.app"
+          test -d "$app"
+          test "$(lipo -archs "$app/Contents/MacOS/Tele2Drive")" = arm64
+          test "$(lipo -archs "$app/Contents/Resources/vendor/rclone")" = arm64
+          test -x "$app/Contents/Resources/vendor/rclone"
+          test -s "$app/Contents/Resources/app.asar"
+          node -e 'const a=require("@electron/asar"); const f=a.listPackage(process.argv[1]); if(!f.includes("/src/mount-mac.js")||f.some(x=>x.endsWith("chave-api.dat")))process.exit(1); console.log("macOS mount code present; no Telegram API key bundled");' "$app/Contents/Resources/app.asar"
+          hdiutil detach "$mountdir"
+          trap - EXIT
+          (cd dist && shasum -a 256 Tele2Drive-0.11.1-mac-arm64.dmg > SHA256SUMS.txt)
+
+      - name: Upload verified installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tele2Drive-mac-arm64
+          path: |
+            source/dist/Tele2Drive-0.11.1-mac-arm64.dmg
+            source/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
