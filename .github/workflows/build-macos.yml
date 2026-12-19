@@ -15,7 +15,7 @@ jobs:
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       SOURCE_COMMIT: d45e61907ef21456cd0e8e979c0a50d86e1702b2
-      RCLONE_VERSION: '1.76.1'
+      BUNDLED_RCLONE_VERSION: '1.76.1'
     steps:
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -38,11 +38,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          archive="rclone-v${RCLONE_VERSION}-osx-arm64.zip"
+          archive="rclone-v${BUNDLED_RCLONE_VERSION}-osx-arm64.zip"
           temp="$(mktemp -d)"
-          curl --fail --show-error --location --retry 3 "https://downloads.rclone.org/v${RCLONE_VERSION}/$archive" -o "$temp/$archive"
+          curl --fail --show-error --location --retry 3 "https://downloads.rclone.org/v${BUNDLED_RCLONE_VERSION}/$archive" -o "$temp/$archive"
           (cd "$temp" && printf '%s  %s\n' 'f8a11796fca19cf93e8f2ea9975c63ce976b48975af3f3ccf734441479eac292' "$archive" | shasum -a 256 -c - && unzip -q "$archive")
-          install -m 755 "$temp/rclone-v${RCLONE_VERSION}-osx-arm64/rclone" vendor/rclone
+          install -m 755 "$temp/rclone-v${BUNDLED_RCLONE_VERSION}-osx-arm64/rclone" vendor/rclone
           vendor/rclone version
           test "$(lipo -archs vendor/rclone)" = arm64
 
