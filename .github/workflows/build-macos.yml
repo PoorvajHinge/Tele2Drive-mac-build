@@ -65,7 +65,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --no-install electron-builder --mac dmg --arm64 -c.mac.identity=-
+          npx --no-install electron-builder --mac dmg --arm64 --publish never -c.mac.identity=-
 
       - name: Verify DMG and packaged resources
         working-directory: source
